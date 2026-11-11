@@ -1,0 +1,134 @@
+{
+  "claims": [
+    {
+      "photo": "f180.jpg",
+      "holder": "Maria Lopes",
+      "policy": "NW-104382",
+      "vehicle": "2004 Volkswagen Jetta",
+      "statement": "I reversed into a bollard in the supermarket car park. Only the corner of the bumper is scraped.",
+      "credit": "TWikisto, Public domain, via Wikimedia Commons"
+    },
+    {
+      "photo": "f170.jpg",
+      "holder": "Aiko Tanaka",
+      "policy": "NW-118920",
+      "vehicle": "2008 Suzuki Reno",
+      "statement": "The car behind me did not stop at the lights and hit the back of my car.",
+      "credit": "Pujanak, Public domain, via Wikimedia Commons"
+    },
+    {
+      "photo": "f198.jpg",
+      "holder": "Ewa Kowalska",
+      "policy": "NW-121577",
+      "vehicle": "1992 Mazda 323",
+      "statement": "I slid into a post on an icy morning. Nobody was hurt, but the front is badly bent.",
+      "credit": "Artur Andrzej, CC0, via Wikimedia Commons"
+    },
+    {
+      "photo": "s1.jpg",
+      "holder": "Daniel Ortiz",
+      "policy": "NW-130264",
+      "vehicle": "2009 Honda Ridgeline",
+      "statement": "I clipped a pillar in a parking garage while turning.",
+      "credit": "Mattes, CC BY 2.0 de, via Wikimedia Commons"
+    },
+    {
+      "photo": "f160.jpg",
+      "holder": "Sofia Rossi",
+      "policy": "NW-142019",
+      "vehicle": "2001 Citroen Xsara",
+      "statement": "I lost control on a bend in the rain and hit a tree.",
+      "credit": "Thue, Public domain, via Wikimedia Commons"
+    },
+    {
+      "photo": "f165.jpg",
+      "holder": "Lukas Novak",
+      "policy": "NW-155830",
+      "vehicle": "2003 Mercedes-Benz CLK",
+      "statement": "I braked too late on a wet road and hit the car in front of me.",
+      "credit": "Pujanak, Public domain, via Wikimedia Commons"
+    },
+    {
+      "photo": "s20.jpg",
+      "holder": "Grace Mensah",
+      "policy": "NW-160447",
+      "vehicle": "1989 BMW 318i",
+      "statement": "A van turned into the side of my car at a junction.",
+      "credit": "Jacques from Cape Town, South Africa, CC BY 2.0, via Wikimedia Commons"
+    },
+    {
+      "photo": "s3.jpg",
+      "holder": "James Carter",
+      "policy": "NW-171208",
+      "vehicle": "2005 Dodge Stratus",
+      "statement": "I rear-ended a taxi that stopped suddenly in traffic.",
+      "credit": "Diego Torres Silvestre from Sao Paulo, Brazil, CC BY 2.0, via Wikimedia Commons"
+    },
+    {
+      "photo": "s5.jpg",
+      "holder": "Priya Nair",
+      "policy": "NW-183356",
+      "vehicle": "2007 Chevrolet HHR",
+      "statement": "A car pulled out of a driveway right in front of me.",
+      "credit": "Crazytales, CC0, via Wikimedia Commons"
+    },
+    {
+      "photo": "f188.jpg",
+      "holder": "Anna Wojcik",
+      "policy": "NW-190671",
+      "vehicle": "1999 Opel Omega Caravan",
+      "statement": "The car caught fire after a collision on a country road.",
+      "credit": "jackal211, CC0, via Wikimedia Commons"
+    },
+    {
+      "photo": "f190.jpg",
+      "holder": "Henrik Larsen",
+      "policy": "NW-204915",
+      "vehicle": "2015 Opel Vivaro",
+      "statement": "Our delivery van hit a concrete barrier while parking at the depot.",
+      "credit": "Trop86, CC0, via Wikimedia Commons"
+    },
+    {
+      "photo": "s10.jpg",
+      "holder": "Tom Becker",
+      "policy": "NW-215340",
+      "vehicle": "2004 Jeep Grand Cherokee",
+      "statement": "I hit a car that ran a red light at an intersection.",
+      "credit": "Mic from Reading - Berkshire, United Kingdom, CC BY 2.0, via Wikimedia Commons"
+    }
+  ],
+  "live": {
+    "photo": "s15.jpg",
+    "holder": "Olivia Chen",
+    "policy": "NW-228193",
+    "vehicle": "2017 Subaru Levorg",
+    "statement": "A car pulled out of a side street and I hit its rear corner. The front of my car is dented.",
+    "credit": "Guillaume Vachey from Chalon sur Saone, France, CC0, via Wikimedia Commons"
+  },
+  "ruling": {
+    "holder": "Lukas Novak",
+    "severity": "moderate",
+    "parts": [
+      "front bumper",
+      "hood",
+      "headlight",
+      "grille",
+      "fender"
+    ],
+    "note": "Front-end collision. The cabin and the windshield are intact, so the car can be repaired.",
+    "condition": "All the damage is at the front of the car, ahead of the windshield. The doors, the windshield and the cabin are undamaged and no airbag went off."
+  },
+  "revise": {
+    "holder": "Maria Lopes",
+    "severity": "minor",
+    "parts": [
+      "front bumper"
+    ],
+    "note": "Only the corner of the bumper is pulled loose from the fender. The headlight, the fender and the grille are intact."
+  },
+  "dispute": {
+    "holder": "Ewa Kowalska",
+    "severity": "severe",
+    "note": "The whole front end needs replacing. On a 1992 car the repair costs more than the car is worth."
+  }
+}
