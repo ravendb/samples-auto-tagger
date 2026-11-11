@@ -1,0 +1,35 @@
+# Build artifacts and tooling
+.artifacts/
+**/bin/
+**/obj/
+
+# Node / frontend
+node_modules/
+**/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+
+# Python
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.venv/
+**/dist/
+**/*.egg-info/
+
+# TypeScript
+**/dist/
+
+# Local keys
+.env
+*.key
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.suo
+*.user
