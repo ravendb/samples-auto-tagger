@@ -2,7 +2,7 @@
 // It fails with a message when RavenDB does not produce an expected state, so it also serves as the end-to-end test.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 // The demo data the presenter page loads; the tour reports the live claim and plays the adjuster on three demo claims.
@@ -36,12 +36,12 @@ function snippet(backend: string, comment: string) {
   const root = fileURLToPath(new URL(`../../${backend}/`, import.meta.url));
   for (const file of readdirSync(root, { recursive: true }) as string[]) {
     if (!/\.(cs|py|ts)$/.test(file) || /node_modules|\bbin\b|\bobj\b|\.d\.ts$/.test(file)) continue;
-    const lines = readFileSync(join(root, file), 'utf8').split('\n');
+    const lines = readFileSync(join(root, file), 'utf8').split(/\r?\n/);
     const start = lines.findIndex((l) => l.includes(comment));
     if (start < 0) continue;
     const indent = lines[start].search(/\S/);
     const end = lines.findIndex((l, i) => i > start && (!l.trim() || l.search(/\S/) < indent));
-    return { file: `${backend}/${file}`, code: lines.slice(start, end < 0 ? undefined : end).map((l) => l.slice(indent)).join('\n') };
+    return { file: `${backend}/${file.split(sep).join('/')}`, code: lines.slice(start, end < 0 ? undefined : end).map((l) => l.slice(indent)).join('\n') };
   }
   throw new Error(`no ${backend} source has the comment "${comment}"`);
 }
@@ -79,7 +79,8 @@ async function dispatch(button: string) {
 
 async function tour() {
   const info = await get<{ ready: boolean; database: string; backend: string }>('/api/info');
-  if (!info.ready) throw new Error(`RavenDB is not set up: open ${options.frontend}/presenter and set it up`);
+  if (!info.ready)
+    throw new Error(`RavenDB is not set up: the backend's log in the Aspire dashboard says why; fix the cause and set it up on ${options.frontend}/presenter`);
   options.database ??= info.database;
   const rows = await get<Row[]>('/api/claims');
   if (rows.some((r) => r.status === 'Assessing'))
@@ -114,15 +115,16 @@ async function tour() {
   // The start command, from a recorded run.
   if (options.startup) {
     const log = readFileSync(options.startup, 'utf8');
-    const setting = (name: string) => log.split('\n')[0].match(new RegExp(`(?:^|\\s)${name}=(\\S+)`))?.[1];
+    // A setting on the recorded command line, as an argument (--Parameters:model-name x) or an environment variable (Parameters__model-name=x).
+    const setting = (name: string) => log.split(/\r?\n/)[0].match(new RegExp(`(?:^|\\s)(?:--)?${name.replace(':', '(?::|__)')}(?:=|\\s+)(\\S+)`))?.[1];
     const recorded = setting('Backend') ?? 'typescript';
     if (recorded !== info.backend) throw new Error(`${options.startup} starts the ${recorded} backend, but the app runs the ${info.backend} backend`);
     await stage.console(log);
     await stage.say(
       `This is a sample application, and one command starts it. The command picks the language of the backend: ${language} here. The same backend exists in C#, Python and TypeScript.`
     );
-    await stage.say(`It also names the AI provider, ${PROVIDERS[setting('Parameters__model-provider') ?? 'openai']} here, and the model, ${setting('Parameters__model-name')}. RavenDB calls the model itself; the backend never does.`);
-    await stage.say(`Aspire started RavenDB, the ${language} backend and the web app. Setting up RavenDB then created the AI tasks inside it.`);
+    await stage.say(`It also names the AI provider, ${PROVIDERS[setting('Parameters:model-provider') ?? 'openai']} here, and the model, ${setting('Parameters:model-name')}. RavenDB calls the model itself; the backend never does.`);
+    await stage.say(`Aspire started RavenDB, the ${language} backend and the web app. Once ready, the backend set up RavenDB and created the AI tasks inside it.`);
     await stage.open('/presenter');
     await stage.say('Before the meeting, the presenter page loaded the demo claims, and RavenDB assessed them.');
   }

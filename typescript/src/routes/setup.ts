@@ -120,9 +120,9 @@ function chatConnection(name: string) {
   connection.name = connection.identifier = name;
   connection.modelType = "Chat";
   switch (process.env.MODEL_PROVIDER) {
-    // RavenDB requires a non-empty key, so a keyless local server still needs a placeholder value.
+    // A local server may take no key, but RavenDB refuses an empty one, so an empty key becomes a placeholder.
     case "openai":
-      connection.openAiSettings = new OpenAiSettings(need("MODEL_API_KEY"), need("MODEL_ENDPOINT"), need("MODEL_NAME"));
+      connection.openAiSettings = new OpenAiSettings(process.env.MODEL_API_KEY || "none", need("MODEL_ENDPOINT"), need("MODEL_NAME"));
       break;
     // Azure calls a deployment by its name, which the model name stands for.
     case "azure":

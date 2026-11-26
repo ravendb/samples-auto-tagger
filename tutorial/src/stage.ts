@@ -175,7 +175,7 @@ export class Stage {
 
   // Replays a recorded run: the first line is typed at the prompt, the output prints line by line.
   async console(log: string) {
-    const [command, ...output] = log.trimEnd().split('\n');
+    const [command, ...output] = log.trimEnd().split(/\r?\n/);
     await this.drawPage(TERMINAL);
     await this.draw();
     await this.pause(1500);

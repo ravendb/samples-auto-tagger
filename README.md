@@ -6,29 +6,36 @@ Every model call runs inside RavenDB: GenAI tasks, an embeddings task, vector se
 
 ## Start
 
-You need Docker, the .NET 10 SDK and Node 24, plus Python 3.13 and [uv](https://docs.astral.sh/uv/) for the Python backend. The stack is an [Aspire](https://aspire.dev) app: the AppHost starts RavenDB in a container and runs the backend and the web app on this machine.
+You need Docker, the .NET 10 SDK and Node 24. Python 3.13 and [uv](https://docs.astral.sh/uv/) are needed only for the Python backend. On Windows, start Docker Desktop first: it runs RavenDB as a Linux container. The stack is an [Aspire](https://aspire.dev) app: the AppHost starts RavenDB in a container and runs the backend and the web app on this machine. The commands here work the same in bash and PowerShell.
 
-```bash
-aspire run
-```
+1. Save your RavenDB license as `license.json` at the root of the repository, where git ignores it. A license file elsewhere is named with `--LicenseFile`: `aspire run -- --LicenseFile ../license.json`.
+2. Run `aspire run`, or `dotnet run --project AppHost` without the Aspire CLI. The dashboard opens.
+3. With a hosted model, the default OpenAI one included, the dashboard asks for its key. A local model needs none.
+4. When the backend is healthy it sets up RavenDB by itself, and the app opens at http://localhost:3000.
 
-Without the Aspire CLI, `dotnet run --project AppHost` does the same. The dashboard opens, and asks for what the stack needs on the first run:
+Setup creates only what is missing, so it runs on every start. When it fails, the backend's log in the dashboard says why; fix the cause and run Set up RavenDB from the backend's commands (`aspire resource backend setup` does the same), or press Set up RavenDB on the presenter page, http://localhost:3000/presenter. Until setup has run, every page of the app leads to the presenter page, and a query on the claims desk through the API fails with `IndexDoesNotExistException` for `Claims/Desk`. Setup creates the AI tasks, the embeddings task and the claims desk index, and the AI tasks call the model through the provider you set. The model applies when RavenDB is set up on a new database. To start over with another model, delete the Claims database in RavenDB Studio and set up again. To change one assessor's model, edit its connection string in Studio: each task has its own, and only that task changes.
 
-- `ravendb-license`: your RavenDB license as JSON on one line. The AI features need it, and a free [developer license](https://ravendb.net/license/request/dev) works. It stays in your user secrets, not in the repository.
-- `model-api-key`: the key for the model. RavenDB needs a non-empty key even for a local server, so give any text there. Ollama takes none, but still gets a non-empty value.
+The stack needs these values:
+
+- The RavenDB license. The AI features need it, and a free [developer license](https://ravendb.net/license/request/dev) works. It is read from `license.json` or the file named by `LicenseFile`. Without a file, the dashboard asks for `ravendb-license`, the license as JSON on one line, and keeps it in your user secrets.
+- `model-api-key`: the key for the model. The dashboard asks for it when the model is hosted: the provider is `azure` or `google`, or the endpoint is not on this machine. For a local server it is optional and empty by default; RavenDB refuses an empty key, so setup gives it a placeholder.
 - `model-provider`: the AI provider RavenDB calls, `openai` by default, which also covers any OpenAI-compatible server. The others are `azure`, where `model-name` is the name of the deployment, `ollama` and `google`. These are the providers a RavenDB 7.2 GenAI task can call.
 - `model-endpoint`: the base URL of the model server, `https://api.openai.com/v1` by default. A server on this machine is reached as `host.docker.internal`, for example `http://host.docker.internal:8081/v1`. Google has one endpoint, which RavenDB knows.
 - `model-name`: a model that accepts images, `gpt-4o-mini` by default.
 
-The license and the key are asked for in the dashboard. The other three have the defaults above; change them in the shell as `Parameters__model-name=qwen3-vl-30b`, or with `dotnet user-secrets --project AppHost set Parameters:model-name qwen3-vl-30b`. Never put a key on a command line.
-
-`Backend` picks the language of the backend: `csharp`, `python` or `typescript`, the default. Only that backend runs, and the app talks to it:
+The dashboard asks for the key of a hosted model. The other three have the defaults above. Change them for one run with arguments after `--`, or keep them in your user secrets. Never put a key on a command line.
 
 ```bash
-Backend=csharp aspire run
+aspire run -- --Parameters:model-endpoint http://host.docker.internal:8081/v1 --Parameters:model-name qwen3-vl-30b
+dotnet user-secrets --project AppHost set Parameters:model-name qwen3-vl-30b
 ```
 
-When the resources are healthy, run Set up RavenDB from the backend's commands in the dashboard (`aspire resource backend setup` does the same), or press Set up on the presenter page. Setup creates the AI tasks, the embeddings task and the claims desk index, and the AI tasks call the model through the provider you set. The model applies when RavenDB is set up on a new database. To start over with another model, delete the Claims database in RavenDB Studio and set up again. To change one assessor's model, edit its connection string in Studio: each task has its own, and only that task changes.
+`Backend` picks the language of the backend: `csharp`, `python` or `typescript`, the default. Only that backend runs, and the app talks to it. It is set the same way:
+
+```bash
+aspire run -- --Backend csharp
+dotnet user-secrets --project AppHost set Backend csharp
+```
 
 | Service | URL |
 |---|---|
@@ -39,7 +46,7 @@ A model server must not listen on a port the stack publishes: 3000, 9360 and 413
 
 ## Demo
 
-Open `/presenter` before the meeting: set up RavenDB, then load the demo claims. RavenDB assesses them in a few minutes, in batches, so the desk fills in waves. The presenter page also holds the routing rules and links to each part in Studio. `/how` explains the steps to a technical audience.
+Open `/presenter` before the meeting: check that RavenDB is set up, then load the demo claims. RavenDB assesses them in a few minutes, in batches, so the desk fills in waves. The presenter page also holds the routing rules and links to each part in Studio. `/how` explains the steps to a technical audience.
 
 The tour in `tutorial/` runs the whole story in a browser with captions, in the app and in Studio. It starts from a prepared desk:
 
@@ -63,11 +70,18 @@ npm --prefix tutorial run tour -- --headless --pace 0.05  # as a test
 
 The tour reports one claim as a customer and dispatches it, corrects a claim on the fast track, revises a claim with a ruling, and picks between the automated assessment and the ruling where they disagree. It fails with a message that names the state that did not appear. Start over on the presenter page before running it again.
 
-To record a run of the AppHost for `--startup`, name the settings the tour should mention on the command line, and keep the key out of it:
+To record a run of the AppHost for `--startup`, name the settings the tour should mention on the command line, and keep the key out of it. In bash:
 
 ```bash
-cmd="Backend=csharp Parameters__model-endpoint=http://host.docker.internal:8081/v1 Parameters__model-name=qwen3-vl-30b dotnet run --project AppHost"
+cmd="dotnet run --project AppHost -- --Backend csharp --Parameters:model-endpoint http://host.docker.internal:8081/v1 --Parameters:model-name qwen3-vl-30b"
 { echo "$cmd"; eval "$cmd"; } 2>&1 | tee startup.log
+```
+
+In PowerShell 7 (Windows PowerShell 5.1 writes the log as UTF-16, which the tour cannot read):
+
+```powershell
+$cmd = "dotnet run --project AppHost -- --Backend csharp --Parameters:model-endpoint http://host.docker.internal:8081/v1 --Parameters:model-name qwen3-vl-30b"
+& { $cmd; Invoke-Expression $cmd } *>&1 | Tee-Object startup.log
 ```
 
 The demo photos come from Wikimedia Commons under public domain, CC0 or CC BY licenses. Each claim shows its credit.

@@ -24,7 +24,7 @@
 	let total = $state(0);
 	let saved = $state('');
 
-	const ready = $derived(data.info.data?.ready ?? false);
+	const ready = $derived(data.ready);
 	// The form starts from the stored routing rules.
 	let minAgreement = $state(2);
 	let fastTrackUpTo = $state('moderate');

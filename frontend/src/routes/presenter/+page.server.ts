@@ -2,11 +2,11 @@ import { read } from '$lib/server/read';
 import type { Row, Settings } from '$lib/types';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ fetch }) => {
-	const [info, settings, claims] = await Promise.all([
-		read<{ ready: boolean; documents: number }>(fetch, '/api/info'),
+export const load: PageServerLoad = async ({ fetch, parent }) => {
+	const { ready } = await parent();
+	const [settings, claims] = await Promise.all([
 		read<Settings>(fetch, '/api/settings'),
-		read<Row[]>(fetch, '/api/claims')
+		ready ? read<Row[]>(fetch, '/api/claims') : { data: [], error: null }
 	]);
-	return { info, settings, claims };
+	return { settings, claims };
 };
