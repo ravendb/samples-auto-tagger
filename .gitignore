@@ -21,6 +21,7 @@ frontend/build/
 **/dist/
 
 # Local keys
+license.json
 .env
 *.key
 

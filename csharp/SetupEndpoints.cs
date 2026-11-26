@@ -120,9 +120,9 @@ static class SetupEndpoints
         var connection = new AiConnectionString { Name = name, Identifier = name, ModelType = AiModelType.Chat };
         switch (Environment.GetEnvironmentVariable("MODEL_PROVIDER"))
         {
-            // RavenDB requires a non-empty key, so a keyless local server still needs a placeholder value.
+            // A local server may take no key, but RavenDB refuses an empty one, so an empty key becomes a placeholder.
             case "openai":
-                connection.OpenAiSettings = new OpenAiSettings(Need("MODEL_API_KEY"), Need("MODEL_ENDPOINT"), Need("MODEL_NAME"));
+                connection.OpenAiSettings = new OpenAiSettings(Environment.GetEnvironmentVariable("MODEL_API_KEY") is { Length: > 0 } key ? key : "none", Need("MODEL_ENDPOINT"), Need("MODEL_NAME"));
                 break;
             // Azure calls a deployment by its name, which the model name stands for.
             case "azure":

@@ -115,9 +115,9 @@ def initial_query(name, description, query):
 # The connection string that points a task at the model, through the provider in MODEL_PROVIDER.
 def chat_connection(name):
     match os.environ.get("MODEL_PROVIDER"):
-        # RavenDB requires a non-empty key, so a keyless local server still needs a placeholder value.
+        # A local server may take no key, but RavenDB refuses an empty one, so an empty key becomes a placeholder.
         case "openai":
-            model = {"openai_settings": OpenAiSettings(need("MODEL_API_KEY"), need("MODEL_ENDPOINT"), need("MODEL_NAME"))}
+            model = {"openai_settings": OpenAiSettings(os.environ.get("MODEL_API_KEY") or "none", need("MODEL_ENDPOINT"), need("MODEL_NAME"))}
         # Azure calls a deployment by its name, which the model name stands for.
         case "azure":
             model = {"azure_openai_settings": AzureOpenAiSettings(need("MODEL_API_KEY"), need("MODEL_ENDPOINT"), need("MODEL_NAME"), need("MODEL_NAME"))}
