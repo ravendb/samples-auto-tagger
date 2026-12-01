@@ -9,7 +9,7 @@ using System.Text.Json;
 // Only the photo reaches a model: no context holds the customer's statement or any other text of the claim.
 // The comments inside the scripts are stored with the tasks, so Studio shows them.
 // Static fields initialize in textual order, so each one comes after the fields it reads.
-static class Tasks
+public static class Tasks
 {
     // Parallel model calls allowed per GenAI task.
     public const int MaxConcurrency = 2;
