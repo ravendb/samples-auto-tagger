@@ -1,15 +1,28 @@
-// Starts the API: one document store on the Claims database, then the routes.
+// Starts the API: one document store, the database created if it is missing, then the routes.
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { createClaimsRouter } from "./routes/claims";
 import { createRulingsRouter } from "./routes/rulings";
 import { createSettingsRouter } from "./routes/settings";
-import { openStore } from "./store";
-import { GetIndexOperation, GetStatisticsOperation } from "ravendb";
+import { createSetupRouter } from "./routes/setup";
+import { CreateDatabaseOperation, DocumentStore, GetDatabaseRecordOperation, GetIndexOperation, GetStatisticsOperation } from "ravendb";
 
 async function main() {
-  // Aspire creates the database, and setup has filled it before the backend starts.
-  const store = openStore();
+  // One DocumentStore per application: it is thread-safe and owns the connection pool.
+  const store = new DocumentStore([process.env.RAVENDB_URL ?? "http://localhost:8080"], process.env.RAVENDB_DATABASE ?? "Claims");
+  store.initialize();
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await store.maintenance.server.send(new CreateDatabaseOperation({ databaseName: store.database }));
+      break;
+    } catch (e) {
+      // The backends share one server and race to create the database; the loser waits for the winner's record.
+      if (await store.maintenance.server.send(new GetDatabaseRecordOperation(store.database))) break;
+      if (attempt === 10) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
 
   const app = new Hono();
 
@@ -22,6 +35,7 @@ async function main() {
 
   app.notFound((c) => c.json({ error: "Not Found" }, 404));
 
+  app.route("/", createSetupRouter(store));
   app.route("/", createClaimsRouter(store));
   app.route("/", createRulingsRouter(store));
   app.route("/", createSettingsRouter(store));

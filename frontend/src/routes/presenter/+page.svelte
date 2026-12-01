@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The presenter's page: check that RavenDB is set up, load the demo claims, start over, change the routing rules, and the script for the meeting.
+	// The presenter's page: set up RavenDB, load the demo claims, start over, change the routing rules, and the script for the meeting.
 	import { invalidateAll } from '$app/navigation';
 	import StudioLink from '$lib/StudioLink.svelte';
 	import { send } from '$lib/api';
@@ -10,12 +10,16 @@
 
 	let { data } = $props();
 
+	// One line of the setup answer: what setup created or found in RavenDB.
+	type Item = { kind: string; name: string; status: string };
+
 	const claims = $derived((data.claims.data ?? []) as Row[]);
 	const assessing = $derived(claims.filter((c) => c.status === 'Assessing').length);
 	refreshWhile(() => assessing > 0);
 
 	let busy = $state('');
 	let error = $state('');
+	let items = $state<Item[]>([]);
 	let sent = $state(0);
 	let total = $state(0);
 	let saved = $state('');
@@ -42,6 +46,11 @@
 			busy = '';
 		}
 	}
+
+	const setup = () =>
+		run('setup', async () => {
+			items = (await send<{ items: Item[] }>('POST', '/api/setup')).items;
+		});
 
 	// Sent one by one in a fixed order, so the claim numbers match the demo script.
 	const loadDemo = () =>
@@ -82,16 +91,18 @@
 	<h2>Before the meeting</h2>
 	<ol class="steps">
 		<li>
-			<h3>Check that RavenDB is set up</h3>
+			<h3>Set up RavenDB</h3>
 			<p>
 				{ready
 					? 'RavenDB is set up: the assessor tasks, the ruling tasks, the embeddings task and the claims desk index exist.'
-					: 'RavenDB is not set up: the claims desk index is missing.'}
+					: 'Creates the AI tasks, the connection strings to the model, the embeddings task and the claims desk index.'}
 			</p>
-			<p class="muted">
-				Aspire creates the Claims database, and the setup step creates the AI tasks, the connection strings to the model, the embeddings task and the claims desk
-				index before the backend starts. To run it again, restart <code>setup</code> in the Aspire dashboard.
-			</p>
+			<button onclick={setup} disabled={!!busy}>{busy === 'setup' ? 'Setting up' : ready ? 'Check the setup again' : 'Set up RavenDB'}</button>
+			{#if items.length}
+				<ul class="items">
+					{#each items as i}<li><span class="muted">{i.kind}</span> {i.name} <span class="muted">{i.status}</span></li>{/each}
+				</ul>
+			{/if}
 		</li>
 		<li>
 			<h3>Load the demo claims</h3>
@@ -297,6 +308,13 @@
 	blockquote.condition {
 		border-left-color: var(--rule-strong);
 		font-style: normal;
+	}
+
+	.items {
+		list-style: none;
+		margin-top: 0.8rem;
+		columns: 2 18rem;
+		font-size: 0.875rem;
 	}
 
 	form {

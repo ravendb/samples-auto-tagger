@@ -1,5 +1,5 @@
-// The setup step, run as npm run setup. Aspire creates the Claims database and passes it here as the "claims" connection string.
-// Setup fills the database, then exits; the backend starts only once it exited cleanly.
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import {
   AddEmbeddingsGenerationOperation,
   AddGenAiOperation,
@@ -20,49 +20,60 @@ import {
   PutConnectionStringOperation,
   StartingPointChangeVector,
 } from "ravendb";
-import { Claims_Desk } from "./indexes";
-import { Settings } from "./models";
-import { openStore } from "./store";
-import * as tasks from "./tasks";
+import { Claims_Desk } from "../indexes";
+import { Settings } from "../models";
+import * as tasks from "../tasks";
 
 type Item = { kind: string; name: string; status: "created" | "found" };
 
 // Setup puts the demo's parts into RavenDB: the routing settings, a connection string per task, the embeddings task,
 // the GenAI tasks and the desk index. It creates what is missing and reports the rest as found, so it is safe to run again.
-async function setup(store: IDocumentStore) {
+export function createSetupRouter(store: IDocumentStore) {
+  const router = new Hono();
   const send = store.maintenance.send.bind(store.maintenance);
-  const genAi = genAiTasks();
-  const embeddings = new AiConnectionString();
-  embeddings.name = embeddings.identifier = "embeddings";
-  embeddings.modelType = "TextEmbeddings";
-  embeddings.embeddedSettings = new EmbeddedSettings();
 
-  // The connection strings are built before anything is created, so a missing variable changes nothing.
-  const connections = [...genAi.map((task) => chatConnection(task.connectionStringName)), embeddings];
+  router.post("/api/setup", async (c) => {
+    const genAi = genAiTasks();
+    const embeddings = new AiConnectionString();
+    embeddings.name = embeddings.identifier = "embeddings";
+    embeddings.modelType = "TextEmbeddings";
+    embeddings.embeddedSettings = new EmbeddedSettings();
 
-  await putDefaultSettings(store);
+    // The connection strings are built before anything is created, so a missing variable changes nothing.
+    let connections: AiConnectionString[];
+    try {
+      connections = [...genAi.map((task) => chatConnection(task.connectionStringName)), embeddings];
+    } catch (e) {
+      if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
+      throw e;
+    }
 
-  const items: Item[] = [];
-  const existing = (await send(new GetConnectionStringsOperation())).aiConnectionStrings ?? {};
-  for (const connection of connections)
-    items.push(await ensure("connection string", connection.name, connection.name in existing, () => send(new PutConnectionStringOperation(connection))));
+    await putDefaultSettings(store);
 
-  const taskExists = async (name: string, type: OngoingTaskType) => (await send(new GetOngoingTaskInfoOperation(name, type))) != null;
+    const items: Item[] = [];
+    const existing = (await send(new GetConnectionStringsOperation())).aiConnectionStrings ?? {};
+    for (const connection of connections)
+      items.push(await ensure("connection string", connection.name, connection.name in existing, () => send(new PutConnectionStringOperation(connection))));
 
-  const rulings = rulingEmbeddings(embeddings.name);
-  items.push(await ensure("embeddings task", tasks.EMBEDDINGS_TASK, await taskExists(tasks.EMBEDDINGS_TASK, "EmbeddingsGeneration"), () => send(new AddEmbeddingsGenerationOperation(rulings))));
+    const taskExists = async (name: string, type: OngoingTaskType) => (await send(new GetOngoingTaskInfoOperation(name, type))) != null;
 
-  // GenAI tasks start at the beginning of time, so claims added before setup are processed too.
-  for (const task of genAi)
-    items.push(await ensure("GenAI task", task.name!, await taskExists(task.name!, "GenAi"), () => send(new AddGenAiOperation(task, StartingPointChangeVector.BeginningOfTime))));
+    const rulings = rulingEmbeddings(embeddings.name);
+    items.push(await ensure("embeddings task", tasks.EMBEDDINGS_TASK, await taskExists(tasks.EMBEDDINGS_TASK, "EmbeddingsGeneration"), () => send(new AddEmbeddingsGenerationOperation(rulings))));
 
-  // Deploying an unchanged index does nothing. A changed one replaces the old index once it has indexed every claim.
-  const desk = new Claims_Desk();
-  const deployed = (await send(new GetIndexOperation(desk.getIndexName()))) != null;
-  await store.executeIndex(desk);
-  items.push({ kind: "index", name: desk.getIndexName(), status: deployed ? "found" : "created" });
+    // GenAI tasks start at the beginning of time, so claims added before setup are processed too.
+    for (const task of genAi)
+      items.push(await ensure("GenAI task", task.name!, await taskExists(task.name!, "GenAi"), () => send(new AddGenAiOperation(task, StartingPointChangeVector.BeginningOfTime))));
 
-  return items;
+    // Deploying an unchanged index does nothing. A changed one replaces the old index once it has indexed every claim.
+    const desk = new Claims_Desk();
+    const deployed = (await send(new GetIndexOperation(desk.getIndexName()))) != null;
+    await store.executeIndex(desk);
+    items.push({ kind: "index", name: desk.getIndexName(), status: deployed ? "found" : "created" });
+
+    return c.json({ items });
+  });
+
+  return router;
 }
 
 async function ensure(kind: string, name: string, exists: boolean, create: () => Promise<unknown>): Promise<Item> {
@@ -124,14 +135,14 @@ function chatConnection(name: string) {
       connection.googleSettings = new GoogleSettings(need("MODEL_NAME"), need("MODEL_API_KEY"));
       break;
     default:
-      throw new Error("MODEL_PROVIDER must be openai, azure, ollama or google");
+      throw new HTTPException(400, { message: "MODEL_PROVIDER must be openai, azure, ollama or google" });
   }
   return connection;
 }
 
 function need(variable: string) {
   const value = process.env[variable];
-  if (!value) throw new Error(`${variable} is not set`);
+  if (!value) throw new HTTPException(400, { message: `${variable} is not set` });
   return value;
 }
 
@@ -148,7 +159,7 @@ function rulingEmbeddings(connection: string) {
   return config;
 }
 
-// Written once and not reported: it is data, and the desk index reads it. Running setup again keeps the rules an adjuster changed.
+// Written once and not reported: it is data, and the desk index reads it.
 async function putDefaultSettings(store: IDocumentStore) {
   const session = store.openSession();
   try {
@@ -161,19 +172,3 @@ async function putDefaultSettings(store: IDocumentStore) {
     session.dispose();
   }
 }
-
-async function main() {
-  const store = openStore();
-  try {
-    for (const item of await setup(store)) console.log(`${item.kind} ${item.name}: ${item.status}`);
-    console.log("RavenDB is set up.");
-  } finally {
-    store.dispose();
-  }
-}
-
-// A failed setup exits with an error, so the backend keeps waiting and the dashboard shows why.
-main().catch((err) => {
-  console.error("Setting up RavenDB failed. Fix the cause and restart setup.", err);
-  process.exit(1);
-});

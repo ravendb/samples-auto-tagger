@@ -1,4 +1,5 @@
-# Starts the API: one document store on the Claims database, then the routers.
+# Starts the API: one document store, the database created if it is missing, then the routers.
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
@@ -6,22 +7,38 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
-from ravendb import GetIndexOperation, GetStatisticsOperation
+from ravendb import DocumentStore, GetIndexOperation, GetStatisticsOperation
+from ravendb.serverwide.database_record import DatabaseRecord
+from ravendb.serverwide.operations.common import CreateDatabaseOperation, GetDatabaseRecordOperation
 
-from app.routers import claims, rulings, settings
-from app.store import open_store
+from app.routers import claims, rulings, settings, setup
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Aspire creates the database, and setup has filled it before the backend starts.
-    store = open_store()
+    # One DocumentStore per application: it is thread-safe and owns the connection pool.
+    store = DocumentStore(urls=[os.environ.get("RAVENDB_URL", "http://localhost:8080")], database=os.environ.get("RAVENDB_DATABASE", "Claims"))
+    store.initialize()
+
+    for attempt in range(1, 11):
+        try:
+            store.maintenance.server.send(CreateDatabaseOperation(DatabaseRecord(store.database)))
+            break
+        except Exception:
+            # The backends share one server and race to create the database; the loser waits for the winner's record.
+            if store.maintenance.server.send(GetDatabaseRecordOperation(store.database)) is not None:
+                break
+            if attempt == 10:
+                raise
+            await asyncio.sleep(0.5)
+
     app.state.store = store
     yield
     store.close()
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(setup.router)
 app.include_router(claims.router)
 app.include_router(rulings.router)
 app.include_router(settings.router)

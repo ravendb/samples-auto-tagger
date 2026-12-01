@@ -9,51 +9,62 @@ using Raven.Client.Exceptions;
 
 // Setup puts the demo's parts into RavenDB: the routing settings, a connection string per task, the embeddings task,
 // the GenAI tasks and the desk index. It creates what is missing and reports the rest as found, so it is safe to run again.
-static class Setup
+static class SetupEndpoints
 {
-    public record Item(string Kind, string Name, string Status);
+    record Item(string Kind, string Name, string Status);
 
-    public static async Task<List<Item>> RunAsync(IDocumentStore store)
+    public static void Map(WebApplication app)
     {
-        var genAiTasks = GenAiTasks();
-        var embeddings = new AiConnectionString
+        app.MapPost("/api/setup", async (IDocumentStore store) =>
         {
-            Name = "embeddings",
-            Identifier = "embeddings",
-            ModelType = AiModelType.TextEmbeddings,
-            EmbeddedSettings = new EmbeddedSettings(),
-        };
+            var genAiTasks = GenAiTasks();
+            var embeddings = new AiConnectionString
+            {
+                Name = "embeddings",
+                Identifier = "embeddings",
+                ModelType = AiModelType.TextEmbeddings,
+                EmbeddedSettings = new EmbeddedSettings(),
+            };
 
-        // The connection strings are built before anything is created, so a missing variable changes nothing.
-        List<AiConnectionString> connections = [.. genAiTasks.Select(t => ChatConnection(t.ConnectionStringName)), embeddings];
+            // The connection strings are built before anything is created, so a missing variable changes nothing.
+            List<AiConnectionString> connections;
+            try
+            {
+                connections = [.. genAiTasks.Select(t => ChatConnection(t.ConnectionStringName)), embeddings];
+            }
+            catch (ArgumentException e)
+            {
+                return Results.BadRequest(new { error = e.Message });
+            }
 
-        await PutDefaultSettings(store);
+            await PutDefaultSettings(store);
 
-        var items = new List<Item>();
-        var existing = (await store.Maintenance.SendAsync(new GetConnectionStringsOperation())).AiConnectionStrings;
-        foreach (var connection in connections)
-            items.Add(await Ensure("connection string", connection.Name, existing?.ContainsKey(connection.Name) == true,
-                () => store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(connection))));
+            var items = new List<Item>();
+            var existing = (await store.Maintenance.SendAsync(new GetConnectionStringsOperation())).AiConnectionStrings;
+            foreach (var connection in connections)
+                items.Add(await Ensure("connection string", connection.Name, existing?.ContainsKey(connection.Name) == true,
+                    () => store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(connection))));
 
-        async Task<bool> TaskExists(string name, OngoingTaskType type) =>
-            await store.Maintenance.SendAsync(new GetOngoingTaskInfoOperation(name, type)) is not null;
+            async Task<bool> TaskExists(string name, OngoingTaskType type) =>
+                await store.Maintenance.SendAsync(new GetOngoingTaskInfoOperation(name, type)) is not null;
 
-        var rulings = RulingEmbeddings(embeddings.Name);
-        items.Add(await Ensure("embeddings task", rulings.Name, await TaskExists(rulings.Name, OngoingTaskType.EmbeddingsGeneration),
-            () => store.Maintenance.SendAsync(new AddEmbeddingsGenerationOperation(rulings))));
+            var rulings = RulingEmbeddings(embeddings.Name);
+            items.Add(await Ensure("embeddings task", rulings.Name, await TaskExists(rulings.Name, OngoingTaskType.EmbeddingsGeneration),
+                () => store.Maintenance.SendAsync(new AddEmbeddingsGenerationOperation(rulings))));
 
-        // GenAI tasks start at the beginning of time, so claims added before setup are processed too.
-        foreach (var task in genAiTasks)
-            items.Add(await Ensure("GenAI task", task.Name, await TaskExists(task.Name, OngoingTaskType.GenAi),
-                () => store.Maintenance.SendAsync(new AddGenAiOperation(task, StartingPointChangeVector.BeginningOfTime))));
+            // GenAI tasks start at the beginning of time, so claims added before setup are processed too.
+            foreach (var task in genAiTasks)
+                items.Add(await Ensure("GenAI task", task.Name, await TaskExists(task.Name, OngoingTaskType.GenAi),
+                    () => store.Maintenance.SendAsync(new AddGenAiOperation(task, StartingPointChangeVector.BeginningOfTime))));
 
-        // Deploying an unchanged index does nothing. A changed one replaces the old index once it has indexed every claim.
-        var desk = new Claims_Desk();
-        var deployed = await store.Maintenance.SendAsync(new GetIndexOperation(desk.IndexName)) is not null;
-        await desk.ExecuteAsync(store);
-        items.Add(new Item("index", desk.IndexName, deployed ? "found" : "created"));
+            // Deploying an unchanged index does nothing. A changed one replaces the old index once it has indexed every claim.
+            var desk = new Claims_Desk();
+            var deployed = await store.Maintenance.SendAsync(new GetIndexOperation(desk.IndexName)) is not null;
+            await desk.ExecuteAsync(store);
+            items.Add(new Item("index", desk.IndexName, deployed ? "found" : "created"));
 
-        return items;
+            return Results.Ok(new { items });
+        });
     }
 
     static async Task<Item> Ensure(string kind, string name, bool exists, Func<Task> create)
@@ -143,7 +154,7 @@ static class Setup
         ChunkingOptionsForQuerying = new ChunkingOptions { ChunkingMethod = ChunkingMethod.PlainTextSplit },
     };
 
-    // Written once and not reported: it is data, and the desk index reads it. Running setup again keeps the rules an adjuster changed.
+    // Written once and not reported: it is data, and the desk index reads it.
     static async Task PutDefaultSettings(IDocumentStore store)
     {
         using var session = store.OpenAsyncSession();

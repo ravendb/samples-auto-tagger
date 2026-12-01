@@ -14,7 +14,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\csharp\ClaimsDesk\ClaimsDesk.csproj" />
-    <ProjectReference Include="..\csharp\ClaimsDesk.Setup\ClaimsDesk.Setup.csproj" />
+    <ProjectReference Include="..\csharp\ClaimsDesk.csproj" />
   </ItemGroup>
 </Project>

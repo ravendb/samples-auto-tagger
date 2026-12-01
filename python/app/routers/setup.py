@@ -1,8 +1,6 @@
-# The setup step, run as python -m app.setup. Aspire creates the Claims database and passes it here as the "claims" connection string.
-# Setup fills the database, then exits; the backend starts only once it exited cleanly.
 import os
-import sys
 
+from fastapi import APIRouter, HTTPException, Request
 from ravendb import GetIndexOperation
 from ravendb.documents.operations.ai.add_embeddings_generation_operation import AddEmbeddingsGenerationOperation
 from ravendb.documents.operations.ai.add_gen_ai_operation import AddGenAiOperation
@@ -27,17 +25,15 @@ from ravendb.exceptions.raven_exceptions import ConcurrencyException
 from app import tasks
 from app.indexes import Claims_Desk
 from app.models import Setting
-from app.store import open_store
 
-
-# A setting the model needs is missing or wrong.
-class SetupError(Exception):
-    pass
+router = APIRouter()
 
 
 # Setup puts the demo's parts into RavenDB: the routing settings, a connection string per task, the embeddings task,
 # the GenAI tasks and the desk index. It creates what is missing and reports the rest as found, so it is safe to run again.
-def setup(store):
+@router.post("/api/setup")
+def setup(request: Request):
+    store = request.app.state.store
     send = store.maintenance.send
     genai = gen_ai_tasks()
     embeddings = AiConnectionString("embeddings", "embeddings", embedded_settings=EmbeddedSettings(), model_type=AiModelType.TEXT_EMBEDDINGS)
@@ -71,7 +67,7 @@ def setup(store):
     store.execute_index(desk)
     items.append({"kind": "index", "name": desk.index_name, "status": "found" if deployed else "created"})
 
-    return items
+    return {"items": items}
 
 
 def ensure(kind, name, exists, create):
@@ -131,13 +127,13 @@ def chat_connection(name):
         case "google":
             model = {"google_settings": GoogleSettings(need("MODEL_NAME"), need("MODEL_API_KEY"), GoogleAiVersion.V1_Beta)}
         case _:
-            raise SetupError("MODEL_PROVIDER must be openai, azure, ollama or google")
+            raise HTTPException(400, "MODEL_PROVIDER must be openai, azure, ollama or google")
     return AiConnectionString(name, name, model_type=AiModelType.CHAT, **model)
 
 
 def need(variable):
     if not os.environ.get(variable):
-        raise SetupError(f"{variable} is not set")
+        raise HTTPException(400, f"{variable} is not set")
     return os.environ[variable]
 
 
@@ -153,7 +149,7 @@ def ruling_embeddings(connection):
     )
 
 
-# Written once and not reported: it is data, and the desk index reads it. Running setup again keeps the rules an adjuster changed.
+# Written once and not reported: it is data, and the desk index reads it.
 def put_default_settings(store):
     with store.open_session() as session:
         session.advanced.use_optimistic_concurrency = True
@@ -162,21 +158,3 @@ def put_default_settings(store):
             session.save_changes()
         except ConcurrencyException:
             pass
-
-
-def main():
-    store = open_store()
-    try:
-        for item in setup(store):
-            print(f"{item['kind']} {item['name']}: {item['status']}", flush=True)
-        print("RavenDB is set up.", flush=True)
-    except Exception as e:
-        # A failed setup exits with an error, so the backend keeps waiting and the dashboard shows why.
-        print(f"Setting up RavenDB failed: {e}. Fix the cause and restart setup.", file=sys.stderr, flush=True)
-        sys.exit(1)
-    finally:
-        store.close()
-
-
-if __name__ == "__main__":
-    main()
