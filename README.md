@@ -32,7 +32,7 @@ The following RavenDB features are used to build the application:
 The following technologies were used to build this application:
 
 1. [RavenDB 7.2](https://ravendb.net) - document database with AI integration
-1. [Aspire 13](https://aspire.dev) - starts RavenDB, the backend and the web app
+1. [Aspire 13](https://aspire.dev) - starts RavenDB, creates the Claims database, runs setup, then starts the backend and the web app
 1. [.NET 10](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) / ASP.NET Core minimal API - the C# backend
 1. [Python 3.13](https://www.python.org/downloads/) / [FastAPI](https://fastapi.tiangolo.com) / [uv](https://docs.astral.sh/uv/) - the Python backend
 1. [Node.js 24](https://nodejs.org/en/download) / TypeScript / [Hono](https://hono.dev) - the TypeScript backend
@@ -53,12 +53,12 @@ The following technologies were used to build this application:
 
 ### Run
 
-The stack is an [Aspire](https://aspire.dev) app: the AppHost starts RavenDB in a container and runs the backend and the web app on this machine. The commands here work the same in bash and PowerShell.
+The stack is an [Aspire](https://aspire.dev) app: the AppHost starts RavenDB in a container and runs setup, the backend and the web app on this machine. The commands here work the same in bash and PowerShell.
 
 1. Save your RavenDB license as `license.json` at the root of the repository, where git ignores it. A license file elsewhere is named with `--LicenseFile`: `aspire run -- --LicenseFile ../license.json`.
 1. Run `aspire run`, or `dotnet run --project AppHost` without the Aspire CLI. The dashboard opens.
 1. With a hosted model, the default OpenAI one included, the dashboard asks for its key. A local model needs none.
-1. When the backend is healthy it sets up RavenDB by itself, and the app opens at http://localhost:3000.
+1. Aspire creates the Claims database, setup fills it, and then the backend starts and the app opens at http://localhost:3000.
 
 | Service | URL |
 |---|---|
@@ -67,9 +67,17 @@ The stack is an [Aspire](https://aspire.dev) app: the AppHost starts RavenDB in 
 
 A model server must not listen on a port the stack publishes: 3000, 9360 and 41360. The backend takes a free port, which the dashboard shows.
 
-Setup creates only what is missing, so it runs on every start. When it fails, the backend's log in the dashboard says why; fix the cause and run Set up RavenDB from the backend's commands (`aspire resource backend setup` does the same), or press Set up RavenDB on the presenter page, http://localhost:3000/presenter. Until setup has run, every page of the app leads to the presenter page, and a query on the claims desk through the API fails with `IndexDoesNotExistException` for `Claims/Desk`.
+The stack starts in order, and each part waits for the one before it:
 
-Setup creates the AI tasks, the embeddings task and the claims desk index, and the AI tasks call the model through the provider you set. The model applies when RavenDB is set up on a new database. To start over with another model, delete the Claims database in RavenDB Studio and set up again. To change one assessor's model, edit its connection string in Studio: each task has its own, and only that task changes.
+```
+ravendb  →  claims  →  setup  →  backend  →  frontend
+```
+
+`claims` is the Claims database, which Aspire creates. `setup` and the backend get it as the `claims` connection string. Setup creates the routing rules, the connection strings to the model, the embeddings task, the AI tasks and the claims desk index, then exits; the backend starts only once setup has finished cleanly. Setup runs in the language of the backend you pick, from that backend's code, and it is the only part that gets the model settings.
+
+Setup creates only what is missing, so it runs on every start. To run it again, restart `setup` in the dashboard, or run `aspire resource setup restart`. When it fails, its log in the dashboard says why, and the backend does not start: fix the cause and run the app again, or restart `setup` and then start the backend. If the claims desk index goes missing, every page of the app leads to the presenter page, and a query on the claims desk through the API fails with `IndexDoesNotExistException` for `Claims/Desk`.
+
+The AI tasks call the model through the provider you set. The model applies when setup runs on a new database. To start over with another model, delete the Claims database in RavenDB Studio, then run the app again with the new model: Aspire creates the database and setup fills it. To change one assessor's model, edit its connection string in Studio: each task has its own, and only that task changes.
 
 ### Configure the model
 
@@ -90,7 +98,7 @@ dotnet user-secrets --project AppHost set Parameters:model-name qwen3-vl-30b
 
 ### Choose the backend
 
-`Backend` picks the language of the backend: `csharp`, `python` or `typescript`, the default. Only that backend runs, and the app talks to it. It is set the same way:
+`Backend` picks the language of the backend and of setup: `csharp`, `python` or `typescript`, the default. Only that backend runs, and the app talks to it. It is set the same way:
 
 ```bash
 aspire run -- --Backend csharp
@@ -170,16 +178,15 @@ No task calls another. RavenDB runs every task on a claim each time the claim ch
 
 No task applies a ruling. The `Claims/Desk` index does: when `Check.Applies` is true, the claim takes the severity of the ruling, otherwise the severity in `Decision`. The adjuster's `Review` wins over both.
 
-The scripts and prompts are in `csharp/Tasks.cs`, `python/app/tasks.py` and `typescript/src/tasks.ts`, the same in every backend. The comments in the scripts are stored with the tasks, so Studio shows them.
+The scripts and prompts are in `csharp/ClaimsDesk.Model/Tasks.cs`, `python/app/tasks.py` and `typescript/src/tasks.ts`, the same in every backend. The comments in the scripts are stored with the tasks, so Studio shows them.
 
-The index is a class in each backend, written the way that client writes indexes: a typed LINQ map in `csharp/Indexes.cs`, a LINQ map as text in `python/app/indexes.py` and a JavaScript map in `typescript/src/indexes.ts`. The three maps compute the same fields. Setup deploys the index and creates the connection strings and tasks: `csharp/SetupEndpoints.cs`, `python/app/routers/setup.py` and `typescript/src/routes/setup.ts`.
+The index is a class in each backend, written the way that client writes indexes: a typed LINQ map in `csharp/ClaimsDesk.Model/Indexes.cs`, a LINQ map as text in `python/app/indexes.py` and a JavaScript map in `typescript/src/indexes.ts`. The three maps compute the same fields. Setup deploys the index and creates the connection strings and tasks: `csharp/ClaimsDesk.Setup/Setup.cs`, `python/app/setup.py` and `typescript/src/setup.ts`.
 
 ## API
 
 | Route | Meaning |
 |---|---|
 | `GET /api/info` | Backend name, database, document count, and `ready` once setup finished |
-| `POST /api/setup` | Creates or finds each RavenDB item: `{"items": [{"kind", "name", "status"}]}` |
 | `POST /api/claims` | Multipart `holder`, `policy`, `vehicle`, `statement`, `photo` (JPEG or PNG up to 10 MiB), optional `credit`: `{"id"}` |
 | `GET /api/claims` | The desk rows; `?status=` is one of Assessing, FastTracked, CloserLook, Dispatched |
 | `GET /api/claims/{id}` | One claim with assessments, decision, check, review, history and a `token` |
@@ -193,12 +200,12 @@ The index is a class in each backend, written the way that client writes indexes
 ## Structure
 
 ```
-typescript/  TypeScript backend (Hono)
-csharp/      C# backend (ASP.NET minimal API)
-python/      Python backend (FastAPI)
+typescript/  TypeScript backend (Hono); setup in src/setup.ts, run as npm run setup
+csharp/      C# backend (ASP.NET minimal API) in ClaimsDesk, setup in ClaimsDesk.Setup, and the documents, index and tasks they share in ClaimsDesk.Model
+python/      Python backend (FastAPI); setup in app/setup.py, run as python -m app.setup
 frontend/    SvelteKit app; demo data in frontend/static/demo
 tutorial/    Playwright tour, also the end-to-end test
-AppHost/     Aspire app that starts RavenDB, one backend and the web app with a model
+AppHost/     Aspire app that starts RavenDB, creates the Claims database, and runs setup, one backend and the web app with a model
 ```
 
 ## Community & Support

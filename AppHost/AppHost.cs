@@ -1,6 +1,4 @@
 using CommunityToolkit.Aspire.Hosting.RavenDB;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -58,47 +56,51 @@ else
     ravendb.WithEnvironment("RAVEN_License", license);
 }
 
-// The backends never call a model: setup hands the settings to RavenDB.
-IResourceBuilder<T> Configure<T>(IResourceBuilder<T> backend) where T : IResourceWithEndpoints, IResourceWithEnvironment, IResourceWithWaitSupport
+// Aspire creates the Claims database once RavenDB runs. Setup and the backend get it as the "claims" connection string and wait for it.
+var database = ravendb.AddDatabase("claims", "Claims", ensureCreated: true);
+
+// The stack starts in order: the database, then setup, which fills it and exits, then the backend, then the web app.
+// Setup runs in the language of the backend, from the backend's own code. It creates only what is missing, so it runs on every start;
+// restart it in the dashboard to run it again. Only setup gets the model settings: it hands them to RavenDB, and the backend never calls a model.
+IResourceBuilder<IResourceWithEndpoints> Chain<TSetup, TBackend>(IResourceBuilder<TSetup> setup, IResourceBuilder<TBackend> backend)
+    where TSetup : class, IResourceWithEnvironment, IResourceWithWaitSupport
+    where TBackend : class, IResourceWithEndpoints, IResourceWithEnvironment, IResourceWithWaitSupport
 {
-    backend
-        .WithHttpEndpoint(env: "PORT")
-        .WithHttpHealthCheck("/api/info")
-        .WithEnvironment("RAVENDB_URL", ravendb.GetEndpoint("http"))
+    setup
+        .WithReference(database)
+        .WaitFor(database)
         .WithEnvironment("MODEL_PROVIDER", provider)
         .WithEnvironment("MODEL_ENDPOINT", endpoint)
         .WithEnvironment("MODEL_NAME", model)
-        .WithEnvironment("MODEL_API_KEY", key)
-        .WaitFor(ravendb)
-        .WithHttpCommand("/api/setup", "Set up RavenDB", commandName: "setup", commandOptions: new() { Method = HttpMethod.Post })
-        // Setup creates only what is missing, so it runs every time the backend is ready.
-        .OnResourceReady(async (resource, e, ct) =>
-        {
-            var logger = e.Services.GetRequiredService<ResourceLoggerService>().GetLogger(resource);
-            try
-            {
-                using var http = new HttpClient();
-                var response = await http.PostAsync(new Uri(new Uri(resource.GetEndpoint("http").Url), "/api/setup"), null, ct);
-                var body = await response.Content.ReadAsStringAsync(ct);
-                if (response.IsSuccessStatusCode) logger.LogInformation("RavenDB is set up: {Result}", body);
-                else logger.LogError("Setting up RavenDB failed with {Status}: {Body}. Fix it and run Set up RavenDB.", (int)response.StatusCode, body);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                logger.LogError(ex, "Setting up RavenDB failed. Run Set up RavenDB to try again.");
-            }
-        });
+        .WithEnvironment("MODEL_API_KEY", key);
+    backend
+        .WithHttpEndpoint(env: "PORT")
+        .WithHttpHealthCheck("/api/info")
+        .WithReference(database)
+        .WaitFor(database)
+        .WaitForCompletion(setup);
     return backend;
 }
 
 // Every backend serves the same API; the one named by --Backend runs, typescript by default.
+// Setup and the backend share one folder, so only setup installs its packages: the backend starts after setup has finished.
 IResourceBuilder<IResourceWithEndpoints> api = (builder.Configuration["Backend"] ?? "typescript") switch
 {
-    "csharp" => Configure(builder.AddProject<Projects.ClaimsDesk>("backend")),
-    "python" => Configure(builder.AddPythonModule("backend", "../python", "app.main").WithUv()),
-    "typescript" => Configure(builder.AddJavaScriptApp("backend", "../typescript", "dev")),
+    "csharp" => Chain(
+        builder.AddProject<Projects.ClaimsDesk_Setup>("setup"),
+        builder.AddProject<Projects.ClaimsDesk>("backend")),
+    "python" => Chain(
+        builder.AddPythonModule("setup", "../python", "app.setup").WithUv(),
+        builder.AddPythonModule("backend", "../python", "app.main").WithUv(install: false)),
+    "typescript" => Chain(
+        builder.AddJavaScriptApp("setup", "../typescript", "setup"),
+        builder.AddJavaScriptApp("backend", "../typescript", "dev").WithNpm(install: false)),
     var other => throw new ArgumentException($"--Backend is csharp, python or typescript, not {other}.")
 };
+
+// Turning off the backend's install leaves its installer in the model, idle. It is removed, so the dashboard shows only what runs.
+if (builder.Resources.FirstOrDefault(r => r.Name == "backend-installer") is { } idle)
+    builder.Resources.Remove(idle);
 
 builder.AddViteApp("frontend", "../frontend")
     .WithHttpEndpoint(port: 3000, env: "PORT")
