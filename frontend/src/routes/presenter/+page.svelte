@@ -95,7 +95,10 @@
 		</li>
 		<li>
 			<h3>Load the demo claims</h3>
-			<p>Sends a dozen claims from fictional customers, with real photos of damaged cars. RavenDB assesses them in a few minutes.</p>
+			<p>
+				Sends a dozen claims from fictional customers, with real photos of damaged cars. RavenDB assesses them in a few minutes. Stopping the app deletes them, so
+				load them in the run you present from.
+			</p>
 			<button onclick={loadDemo} disabled={!!busy || !ready || claims.length > 0}>{busy === 'demo' ? `Sent ${sent} of ${total}` : 'Load demo claims'}</button>
 			{#if assessing}
 				<p class="muted">{assessing} of {claims.length} claims are being assessed. RavenDB writes the answers in batches, so the desk fills in waves.</p>

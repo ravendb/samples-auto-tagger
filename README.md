@@ -75,9 +75,9 @@ ravendb  →  claims  →  setup  →  backend  →  frontend
 
 `claims` is the Claims database, which Aspire creates. `setup` and the backend get it as the `claims` connection string. Setup creates the routing rules, the connection strings to the model, the embeddings task, the AI tasks and the claims desk index, then exits; the backend starts only once setup has finished cleanly. Setup runs in the language of the backend you pick, from that backend's code, and it is the only part that gets the model settings.
 
-Setup creates only what is missing, so it runs on every start. To run it again, restart `setup` in the dashboard, or run `aspire resource setup restart`. When it fails, its log in the dashboard says why, and the backend does not start: fix the cause and run the app again, or restart `setup` and then start the backend. If the claims desk index goes missing, every page of the app leads to the presenter page, and a query on the claims desk through the API fails with `IndexDoesNotExistException` for `Claims/Desk`.
+Every run starts with an empty RavenDB, as in the other RavenDB samples: nothing is kept on disk, so stopping the app deletes everything in the database, including the claims, the rulings and any change to the routing rules or the tasks. The next run creates the database and sets it up again. Setup creates only what is missing, so it is safe to run again: restart `setup` in the dashboard, or run `aspire resource setup restart`. When it fails, its log in the dashboard says why, and the backend does not start: fix the cause and run the app again, or restart `setup` and then start the backend. If the claims desk index goes missing, every page of the app leads to the presenter page, and a query on the claims desk through the API fails with `IndexDoesNotExistException` for `Claims/Desk`.
 
-The AI tasks call the model through the provider you set. The model applies when setup runs on a new database. To start over with another model, delete the Claims database in RavenDB Studio, then run the app again with the new model: Aspire creates the database and setup fills it. To change one assessor's model, edit its connection string in Studio: each task has its own, and only that task changes.
+The AI tasks call the model through the provider you set, and setup hands it to RavenDB on every run. To switch to another model, stop the app and run it again with the new model. To change one assessor's model while the app runs, edit its connection string in Studio: each task has its own, and only that task changes.
 
 ### Configure the model
 
@@ -107,7 +107,7 @@ dotnet user-secrets --project AppHost set Backend csharp
 
 ## Demo
 
-Open `/presenter` before the meeting: check that RavenDB is set up, then load the demo claims. RavenDB assesses them in a few minutes, in batches, so the desk fills in waves. The presenter page also holds the routing rules and links to each part in Studio. `/how` explains the steps to a technical audience.
+Open `/presenter` before the meeting: check that RavenDB is set up, then load the demo claims. RavenDB assesses them in a few minutes, in batches, so the desk fills in waves. Stopping the app deletes them, so load them in the run you present from. The presenter page also holds the routing rules and links to each part in Studio. `/how` explains the steps to a technical audience.
 
 The tour in `tutorial/` runs the whole story in a browser with captions, in the app and in Studio. It starts from a prepared desk:
 

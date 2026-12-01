@@ -30,7 +30,7 @@ settings.TcpPort = 41360;
 
 var ravendb = builder.AddRavenDB("ravendb", settings)
     .WithImage("ravendb/ravendb", "7.2-latest")
-    .WithDataVolume()
+    // No data volume: every run starts with an empty RavenDB, and stopping the app deletes everything in it.
     .WithEnvironment("RAVEN_License_Eula_Accepted", "true")
     // RavenDB calls the model, so it is RavenDB that needs to reach the host.
     .WithContainerRuntimeArgs("--add-host=host.docker.internal:host-gateway");
@@ -60,8 +60,8 @@ else
 var database = ravendb.AddDatabase("claims", "Claims", ensureCreated: true);
 
 // The stack starts in order: the database, then setup, which fills it and exits, then the backend, then the web app.
-// Setup runs in the language of the backend, from the backend's own code. It creates only what is missing, so it runs on every start;
-// restart it in the dashboard to run it again. Only setup gets the model settings: it hands them to RavenDB, and the backend never calls a model.
+// Setup runs in the language of the backend, from the backend's own code. It creates only what is missing, so it is safe
+// to restart in the dashboard. Only setup gets the model settings: it hands them to RavenDB, and the backend never calls a model.
 IResourceBuilder<IResourceWithEndpoints> Chain<TSetup, TBackend>(IResourceBuilder<TSetup> setup, IResourceBuilder<TBackend> backend)
     where TSetup : class, IResourceWithEnvironment, IResourceWithWaitSupport
     where TBackend : class, IResourceWithEndpoints, IResourceWithEnvironment, IResourceWithWaitSupport
