@@ -1,27 +1,85 @@
 # RavenDB Claims Desk
 
-A motor insurer's claims desk, Northwind Insurance, built on RavenDB 7.2 AI features. A customer reports damage with one photo. Three AI assessors rate it and a judge model weighs them into the automated assessment, within about a minute. An adjuster verifies every claim, revising the assessment where the photo does not support it, and dispatches it. Claims an adjuster can verify at a glance go on the fast track; the others need a closer look, with a plain reason. A review can carry a ruling, and later claims that match it get the adjuster's outcome as their proposal.
+[![Build](https://github.com/ravendb/samples-auto-tagger/actions/workflows/build.yml/badge.svg)](https://github.com/ravendb/samples-auto-tagger/actions/workflows/build.yml)
 
-Every model call runs inside RavenDB: GenAI tasks, an embeddings task, vector search and an index. The backend only saves documents and runs queries. The same backend exists in C#, Python and TypeScript, each built on the RavenDB client for its language.
+## Overview
 
-## Start
+A motor insurer's claims desk, Northwind Insurance, built on RavenDB 7.2 AI features. A customer reports damage with one photo. Three AI assessors rate it and a judge model weighs them into the automated assessment, within about a minute. An adjuster verifies every claim, revising the assessment where the photo does not support it, and dispatches it.
 
-You need Docker, the .NET 10 SDK and Node 24. Python 3.13 and [uv](https://docs.astral.sh/uv/) are needed only for the Python backend. On Windows, start Docker Desktop first: it runs RavenDB as a Linux container. The stack is an [Aspire](https://aspire.dev) app: the AppHost starts RavenDB in a container and runs the backend and the web app on this machine. The commands here work the same in bash and PowerShell.
+The Claims Desk **keeps every model call inside the database**. GenAI tasks, an embeddings task, vector search and an index do the AI work, and RavenDB runs them each time a claim changes. The backend only saves documents and runs queries: there is no orchestration code, no queue and no model SDK in it.
+
+The app shows **a human in the loop whose decisions carry forward**. Claims an adjuster can verify at a glance go on the fast track; the others need a closer look, with a plain reason. A review can carry a ruling, and later claims that match it get the adjuster's outcome as their proposal.
+
+Finally, the same backend exists **in C#, Python and TypeScript**, each built on the RavenDB client for its language, so you can read the sample in the language you use. One command starts RavenDB, the backend you pick and the web app.
+
+![The claims desk: claims that need a closer look, claims on the fast track and dispatched claims](.github/assets/claims-desk.png)
+
+## Features used
+
+The following RavenDB features are used to build the application:
+
+1. [GenAI tasks](https://docs.ravendb.net/7.2/ai-integration/gen-ai-integration/overview) - the three assessors, the judge, the ruling search and the ruling check. Each has a context script, a prompt, the shape of the answer and an update script that writes the answer onto the claim
+1. [Attachments](https://docs.ravendb.net/7.2/document-extensions/attachments/overview) - the photo is stored with its claim, and the GenAI tasks [send it to the model](https://docs.ravendb.net/7.2/ai-integration/gen-ai-integration/process-attachments/processing-attachments_api)
+1. [Embeddings generation](https://docs.ravendb.net/7.2/ai-integration/generating-embeddings/overview) - turns the condition of every ruling into a vector, with the [model built into RavenDB](https://docs.ravendb.net/7.2/ai-integration/connection-strings/embedded)
+1. [Vector search](https://docs.ravendb.net/7.2/ai-integration/vector-search/overview) - finds the ruling closest to a claim's assessments, in a query that runs before the ruling search's model answers
+1. [AI connection strings](https://docs.ravendb.net/7.2/ai-integration/connection-strings/overview) - one per task, so one assessor's model can change without touching the others
+1. [Map index](https://docs.ravendb.net/7.2/indexes/map-indexes) with [related documents](https://docs.ravendb.net/7.2/indexes/indexing-related-documents) - `Claims/Desk` routes every claim from what the tasks wrote onto it and the routing rules in `settings/routing`
+1. [Faceted search](https://docs.ravendb.net/7.2/indexes/querying/faceted-search) - counts the claims by status and by severity in one query
+1. [Patching](https://docs.ravendb.net/7.2/documents/patching-documents/overview) - the review is a patch guarded by the claim's change vector ([optimistic concurrency](https://docs.ravendb.net/7.2/client-api/session/configuration/how-to-enable-optimistic-concurrency)), and a [patch by query](https://docs.ravendb.net/7.2/documents/patching-documents/patch-multiple-documents/client-api) makes the waiting claims search the rulings again
+
+## Technologies
+
+The following technologies were used to build this application:
+
+1. [RavenDB 7.2](https://ravendb.net) - document database with AI integration
+1. [Aspire 13](https://aspire.dev) - starts RavenDB, the backend and the web app
+1. [.NET 10](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) / ASP.NET Core minimal API - the C# backend
+1. [Python 3.13](https://www.python.org/downloads/) / [FastAPI](https://fastapi.tiangolo.com) / [uv](https://docs.astral.sh/uv/) - the Python backend
+1. [Node.js 24](https://nodejs.org/en/download) / TypeScript / [Hono](https://hono.dev) - the TypeScript backend
+1. [SvelteKit](https://svelte.dev/docs/kit) with Svelte 5 - the web app
+1. [Playwright](https://playwright.dev) - the guided tour
+1. [Docker](https://www.docker.com/products/docker-desktop/) - runs RavenDB in a container
+
+## Run locally
+
+### Prerequisites
+
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/). On Windows, start it first: it runs RavenDB as a Linux container
+1. [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+1. [Node.js 24](https://nodejs.org/en/download)
+1. [Aspire CLI](https://aspire.dev/get-started/install-cli/), optional: `dotnet run --project AppHost` does the same without it
+1. [Python 3.13](https://www.python.org/downloads/) and [uv](https://docs.astral.sh/uv/), only for the Python backend
+1. A RavenDB license. The AI features need it, and a free [developer license](https://ravendb.net/license/request/dev) works
+
+### Run
+
+The stack is an [Aspire](https://aspire.dev) app: the AppHost starts RavenDB in a container and runs the backend and the web app on this machine. The commands here work the same in bash and PowerShell.
 
 1. Save your RavenDB license as `license.json` at the root of the repository, where git ignores it. A license file elsewhere is named with `--LicenseFile`: `aspire run -- --LicenseFile ../license.json`.
-2. Run `aspire run`, or `dotnet run --project AppHost` without the Aspire CLI. The dashboard opens.
-3. With a hosted model, the default OpenAI one included, the dashboard asks for its key. A local model needs none.
-4. When the backend is healthy it sets up RavenDB by itself, and the app opens at http://localhost:3000.
+1. Run `aspire run`, or `dotnet run --project AppHost` without the Aspire CLI. The dashboard opens.
+1. With a hosted model, the default OpenAI one included, the dashboard asks for its key. A local model needs none.
+1. When the backend is healthy it sets up RavenDB by itself, and the app opens at http://localhost:3000.
 
-Setup creates only what is missing, so it runs on every start. When it fails, the backend's log in the dashboard says why; fix the cause and run Set up RavenDB from the backend's commands (`aspire resource backend setup` does the same), or press Set up RavenDB on the presenter page, http://localhost:3000/presenter. Until setup has run, every page of the app leads to the presenter page, and a query on the claims desk through the API fails with `IndexDoesNotExistException` for `Claims/Desk`. Setup creates the AI tasks, the embeddings task and the claims desk index, and the AI tasks call the model through the provider you set. The model applies when RavenDB is set up on a new database. To start over with another model, delete the Claims database in RavenDB Studio and set up again. To change one assessor's model, edit its connection string in Studio: each task has its own, and only that task changes.
+| Service | URL |
+|---|---|
+| App | http://localhost:3000 (open it at another address and set `ORIGIN` to that address, or uploads are refused) |
+| RavenDB Studio | http://localhost:9360 |
 
-The stack needs these values:
+A model server must not listen on a port the stack publishes: 3000, 9360 and 41360. The backend takes a free port, which the dashboard shows.
 
-- The RavenDB license. The AI features need it, and a free [developer license](https://ravendb.net/license/request/dev) works. It is read from `license.json` or the file named by `LicenseFile`. Without a file, the dashboard asks for `ravendb-license`, the license as JSON on one line, and keeps it in your user secrets.
-- `model-api-key`: the key for the model. The dashboard asks for it when the model is hosted: the provider is `azure` or `google`, or the endpoint is not on this machine. For a local server it is optional and empty by default; RavenDB refuses an empty key, so setup gives it a placeholder.
-- `model-provider`: the AI provider RavenDB calls, `openai` by default, which also covers any OpenAI-compatible server. The others are `azure`, where `model-name` is the name of the deployment, `ollama` and `google`. These are the providers a RavenDB 7.2 GenAI task can call.
-- `model-endpoint`: the base URL of the model server, `https://api.openai.com/v1` by default. A server on this machine is reached as `host.docker.internal`, for example `http://host.docker.internal:8081/v1`. Google has one endpoint, which RavenDB knows.
-- `model-name`: a model that accepts images, `gpt-4o-mini` by default.
+Setup creates only what is missing, so it runs on every start. When it fails, the backend's log in the dashboard says why; fix the cause and run Set up RavenDB from the backend's commands (`aspire resource backend setup` does the same), or press Set up RavenDB on the presenter page, http://localhost:3000/presenter. Until setup has run, every page of the app leads to the presenter page, and a query on the claims desk through the API fails with `IndexDoesNotExistException` for `Claims/Desk`.
+
+Setup creates the AI tasks, the embeddings task and the claims desk index, and the AI tasks call the model through the provider you set. The model applies when RavenDB is set up on a new database. To start over with another model, delete the Claims database in RavenDB Studio and set up again. To change one assessor's model, edit its connection string in Studio: each task has its own, and only that task changes.
+
+### Configure the model
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `ravendb-license` | read from `license.json` | The license as JSON on one line. The dashboard asks for it only when there is no license file, and keeps it in your user secrets |
+| `model-api-key` | empty for a local server | The key for the model. The dashboard asks for it when the model is hosted: the provider is `azure` or `google`, or the endpoint is not on this machine. RavenDB refuses an empty key, so setup gives a local server a placeholder |
+| `model-provider` | `openai` | The AI provider RavenDB calls. `openai` also covers any OpenAI-compatible server. The others are `azure`, where `model-name` is the name of the deployment, `ollama` and `google`. These are the providers a RavenDB 7.2 GenAI task can call |
+| `model-endpoint` | `https://api.openai.com/v1` | The base URL of the model server. A server on this machine is reached as `host.docker.internal`, for example `http://host.docker.internal:8081/v1`. Google has one endpoint, which RavenDB knows |
+| `model-name` | `gpt-4o-mini` | A model that accepts images |
 
 The dashboard asks for the key of a hosted model. The other three have the defaults above. Change them for one run with arguments after `--`, or keep them in your user secrets. Never put a key on a command line.
 
@@ -30,19 +88,14 @@ aspire run -- --Parameters:model-endpoint http://host.docker.internal:8081/v1 --
 dotnet user-secrets --project AppHost set Parameters:model-name qwen3-vl-30b
 ```
 
+### Choose the backend
+
 `Backend` picks the language of the backend: `csharp`, `python` or `typescript`, the default. Only that backend runs, and the app talks to it. It is set the same way:
 
 ```bash
 aspire run -- --Backend csharp
 dotnet user-secrets --project AppHost set Backend csharp
 ```
-
-| Service | URL |
-|---|---|
-| App | http://localhost:3000 (open it at another address and set `ORIGIN` to that address, or uploads are refused) |
-| RavenDB Studio | http://localhost:9360 |
-
-A model server must not listen on a port the stack publishes: 3000, 9360 and 41360. The backend takes a free port, which the dashboard shows.
 
 ## Demo
 
@@ -84,9 +137,11 @@ $cmd = "dotnet run --project AppHost -- --Backend csharp --Parameters:model-endp
 & { $cmd; Invoke-Expression $cmd } *>&1 | Tee-Object startup.log
 ```
 
-The demo photos come from Wikimedia Commons under public domain, CC0 or CC BY licenses. Each claim shows its credit.
+## How it works
 
-## How a claim moves
+![A claim: the photo, the proposal of an adjuster's ruling and the three assessors' answers](.github/assets/claim.png)
+
+### How a claim moves
 
 1. The app saves the claim and its photo as one document with an attachment.
 2. Three GenAI tasks, the assessors, look at the photo as a claims adjuster, a body shop estimator and a safety inspector. Each writes a severity and the damaged parts into the claim.
@@ -95,6 +150,8 @@ The demo photos come from Wikimedia Commons under public domain, CC0 or CC BY li
 5. The ruling check, a GenAI task, sees only the photo and that ruling's condition, and decides each statement of the condition. The ruling applies when every statement holds.
 6. The `Claims/Desk` index puts the claim on the fast track or marks it for a closer look, from the automated assessment, the check and the routing rules in `settings/routing`. Severe damage always needs a closer look.
 7. An adjuster verifies the claim, revising it or not, and dispatches it. The review is a patch guarded by the claim's change vector. A ruling saved with it is embedded by the embeddings task, and a patch by query makes every claim that needs a closer look, and that no ruling applies to yet, search the rulings again. Rulings are never edited, and a ruling that applies to a claim is never replaced by a later one.
+
+![An adjuster ruling with the claims it put on the fast track](.github/assets/rulings.png)
 
 The customer's statement never reaches a model.
 
@@ -143,3 +200,19 @@ frontend/    SvelteKit app; demo data in frontend/static/demo
 tutorial/    Playwright tour, also the end-to-end test
 AppHost/     Aspire app that starts RavenDB, one backend and the web app with a model
 ```
+
+## Community & Support
+
+If you spot a bug, have an idea or a question, please let us know by raising an issue or creating a pull request.
+
+We do use a [Discord server](https://discord.gg/ravendb). If you have any doubts, don't hesitate to reach out!
+
+## Contributing
+
+We encourage you to contribute! Please read our [CONTRIBUTING](CONTRIBUTING.md) for details on our code of conduct and the process for submitting pull requests.
+
+## License
+
+This project is licensed with the [MIT license](LICENSE).
+
+The demo photos in `frontend/static/demo` are not covered by it: they come from Wikimedia Commons under public domain, CC0 or CC BY licenses, and each claim shows its credit.
