@@ -80,7 +80,7 @@ async function dispatch(button: string) {
 async function tour() {
   const info = await get<{ ready: boolean; database: string; backend: string }>('/api/info');
   if (!info.ready)
-    throw new Error(`RavenDB is not set up: the backend's log in the Aspire dashboard says why; fix the cause and set it up on ${options.frontend}/presenter`);
+    throw new Error("RavenDB is not set up: the setup step's log in the Aspire dashboard says why; fix the cause and restart setup there");
   options.database ??= info.database;
   const rows = await get<Row[]>('/api/claims');
   if (rows.some((r) => r.status === 'Assessing'))
@@ -124,7 +124,7 @@ async function tour() {
       `This is a sample application, and one command starts it. The command picks the language of the backend: ${language} here. The same backend exists in C#, Python and TypeScript.`
     );
     await stage.say(`It also names the AI provider, ${PROVIDERS[setting('Parameters:model-provider') ?? 'openai']} here, and the model, ${setting('Parameters:model-name')}. RavenDB calls the model itself; the backend never does.`);
-    await stage.say(`Aspire started RavenDB, the ${language} backend and the web app. Once ready, the backend set up RavenDB and created the AI tasks inside it.`);
+    await stage.say(`Aspire started RavenDB and created the Claims database. A setup step in ${language} created the AI tasks inside it, and only then did the backend and the web app start.`);
     await stage.open('/presenter');
     await stage.say('Before the meeting, the presenter page loaded the demo claims, and RavenDB assessed them.');
   }
@@ -182,7 +182,7 @@ async function tour() {
   await stage.leaveFullScreen();
   await code(
     'Every GenAI task has its own connection string',
-    `The backend defines each task once, at setup. In ${language} it is one configuration: the collection to watch, the context script, the prompt, the sample answer and the update script.`
+    `The setup step defines each task once. In ${language} it is one configuration: the collection to watch, the context script, the prompt, the sample answer and the update script.`
   );
 
   await studioTask('judge');

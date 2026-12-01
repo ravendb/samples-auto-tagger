@@ -25,7 +25,7 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      # The AppHost references the C# backend, so this builds both.
+      # The AppHost references the C# backend and setup projects, so this builds all of them.
       - name: Restore
         run: dotnet restore AppHost
 
@@ -50,7 +50,7 @@ jobs:
         run: uv sync --locked
 
       - name: Import
-        run: uv run python -c "import app.main"
+        run: uv run python -c "import app.main, app.setup"
 
   backend-typescript:
     runs-on: ubuntu-latest
