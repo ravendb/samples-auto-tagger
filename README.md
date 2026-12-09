@@ -155,7 +155,7 @@ $cmd = "dotnet run --project AppHost -- --Backend csharp --Parameters:model-endp
 2. Three GenAI tasks, the assessors, look at the photo as a claims adjuster, a body shop estimator and a safety inspector. Each writes a severity and the damaged parts into the claim.
 3. The judge, a GenAI task, starts when all three exist and writes the automated assessment. Its update script keeps only parts most assessors named and counts the votes.
 4. The ruling search, a GenAI task, runs a vector search over the embedded ruling conditions and copies the id of the closest ruling.
-5. The ruling check, a GenAI task, sees only the photo and that ruling's condition, and decides each statement of the condition. The ruling applies when every statement holds.
+5. The ruling check, a GenAI task, sees only the photo and that ruling's condition, splits the condition into its statements word for word, and decides each one. The ruling applies when the statements repeat the whole condition and every one holds.
 6. The `Claims/Desk` index puts the claim on the fast track or marks it for a closer look, from the automated assessment, the check and the routing rules in `settings/routing`. Severe damage always needs a closer look.
 7. An adjuster verifies the claim, revising it or not, and dispatches it. The review is a patch guarded by the claim's change vector. A ruling saved with it is embedded by the embeddings task, and a patch by query makes every claim that needs a closer look, and that no ruling applies to yet, search the rulings again. Rulings are never edited, and a ruling that applies to a claim is never replaced by a later one.
 

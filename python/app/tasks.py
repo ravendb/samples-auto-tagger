@@ -64,13 +64,14 @@ withPhoto(this, ai.genContext({ Task: 'Assess the damage in the attached photo.'
 
 %(with_photo)s""" % {"with_photo": WITH_PHOTO}
 
+# RavenDB turns each shape into a JSON schema and sends every string value as the description of its field, so the values describe the field instead of giving an example.
 ASSESSOR_SHAPE = """\
 {
   "Parts": [
-    { "Part": "front bumper", "Reason": "The bumper is cracked and hangs loose on the left." }
+    { "Part": "A damaged part, named from the list of parts", "Reason": "What the photo shows on this part" }
   ],
-  "Severity": "moderate",
-  "SeverityReason": "The front panels need replacing, but the cabin keeps its shape."
+  "Severity": "minor, moderate or severe, from the severity scale",
+  "SeverityReason": "Why the damage has this severity"
 }"""
 
 
@@ -126,10 +127,10 @@ For every part an assessor proposed, keep it only when the photo shows damage on
 
 JUDGE_SHAPE = """\
 {
-  "Severity": "moderate",
-  "SeverityReason": "Only the front end is hit and the cabin keeps its shape.",
+  "Severity": "minor, moderate or severe, from the severity scale",
+  "SeverityReason": "Why the damage has this severity",
   "Parts": [
-    { "Part": "front bumper", "Keep": true, "Reason": "The bumper is torn off on the left." }
+    { "Part": "A part that an assessor proposed, named as the assessor named it", "Keep": true, "Reason": "Whether the photo shows damage on this part" }
   ]
 }"""
 
@@ -209,10 +210,11 @@ SEARCH_PROMPT = """\
 A search found the adjuster ruling closest to this claim and put it in the context. Copy its id.
 When the context holds no ruling, leave the id empty."""
 
-SEARCH_SHAPE = '{ "Id": "rulings/1-A" }'
+SEARCH_SHAPE = '{ "Id": "The id of the ruling in the context, copied exactly, or an empty string when the context holds no ruling" }'
 
 SEARCH_UPDATE = """\
-// The model copied the id of the closest ruling, or left it empty.
+// The model copied the id of the closest ruling, or left it empty. The update script does not see the search result,
+// so it confirms only that the id is a ruling; the ruling check still judges that ruling's condition on the photo.
 const ruling = $output.Id ? load($output.Id) : null;
 if (ruling !== null && ruling['@metadata']['@collection'] === 'Rulings') {
     // The ruling check takes the candidate from here.
@@ -247,15 +249,15 @@ CHECK_QUERY = "from 'Rulings' where id() = $Ruling select id() as Id, Condition"
 # One verdict per statement: asked for one verdict on the whole condition, the model accepts wrecks.
 CHECK_PROMPT = """\
 An adjuster wrote the condition of the ruling in the context about a damaged car.
-Split the condition into its statements and decide, for each one, whether the photo shows it is true."""
+Split the condition into its statements, in order and word for word, so that together they repeat the whole condition. Then decide, for each one, whether the photo shows it is true."""
 
 CHECK_SHAPE = """\
 {
   "Statements": [
     {
-      "Statement": "All the damage is at the front of the car.",
+      "Statement": "One statement of the condition, copied word for word",
       "Holds": true,
-      "Seen": "The front bumper and the hood are crushed; nothing behind the front wheels is damaged."
+      "Seen": "What the photo shows about this statement"
     }
   ]
 }"""
@@ -265,18 +267,29 @@ CHECK_UPDATE = """\
 const ruling = load($input.Ruling);
 const statements = $output.Statements || [];
 
-// The ruling applies only when the photo shows every statement of its condition.
+// The model splits the condition, so the script checks the split: joined in order, the statements
+// must repeat the condition word for word. A statement left out or reworded leaves the condition unchecked.
+const complete = ruling !== null && statements.length > 0
+    && words(statements.map(s => s.Statement).join(' ')) === words(ruling.Condition);
+
+// The ruling applies only when the photo shows every statement of the whole condition.
 // The outcome is copied from the ruling, as the adjuster decided it.
 this.Check = {
     Ruling: $input.Ruling,
     Condition: ruling ? ruling.Condition : null,
     Severity: ruling ? ruling.Severity : null,
-    Applies: ruling !== null && statements.length > 0 && statements.every(s => s.Holds === true),
+    Complete: complete,
+    Applies: complete && statements.every(s => s.Holds === true),
     Statements: statements,
     At: new Date().toISOString()
 };
 this.History = this.History || [];
-this.History.push({ Kind: 'Ruling', At: this.Check.At, Ruling: $input.Ruling, Applies: this.Check.Applies });"""
+this.History.push({ Kind: 'Ruling', At: this.Check.At, Ruling: $input.Ruling, Applies: this.Check.Applies });
+
+// The words of a text in order, ignoring case, punctuation and spacing.
+function words(text) {
+    return String(text).toLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter(Boolean).join(' ');
+}"""
 
 # Sets the adjuster's review and appends it to the history, atomically on the server.
 REVIEW_PATCH = """\
