@@ -67,13 +67,14 @@ public static class Tasks
         {{WithPhoto}}
         """;
 
+    // RavenDB turns each shape into a JSON schema and sends every string value as the description of its field, so the values describe the field instead of giving an example.
     public const string AssessorShape = """
         {
           "Parts": [
-            { "Part": "front bumper", "Reason": "The bumper is cracked and hangs loose on the left." }
+            { "Part": "A damaged part, named from the list of parts", "Reason": "What the photo shows on this part" }
           ],
-          "Severity": "moderate",
-          "SeverityReason": "The front panels need replacing, but the cabin keeps its shape."
+          "Severity": "minor, moderate or severe, from the severity scale",
+          "SeverityReason": "Why the damage has this severity"
         }
         """;
 
@@ -130,10 +131,10 @@ public static class Tasks
 
     public const string JudgeShape = """
         {
-          "Severity": "moderate",
-          "SeverityReason": "Only the front end is hit and the cabin keeps its shape.",
+          "Severity": "minor, moderate or severe, from the severity scale",
+          "SeverityReason": "Why the damage has this severity",
           "Parts": [
-            { "Part": "front bumper", "Keep": true, "Reason": "The bumper is torn off on the left." }
+            { "Part": "A part that an assessor proposed, named as the assessor named it", "Keep": true, "Reason": "Whether the photo shows damage on this part" }
           ]
         }
         """;
@@ -217,10 +218,11 @@ public static class Tasks
         When the context holds no ruling, leave the id empty.
         """;
 
-    public const string SearchShape = """{ "Id": "rulings/1-A" }""";
+    public const string SearchShape = """{ "Id": "The id of the ruling in the context, copied exactly, or an empty string when the context holds no ruling" }""";
 
     public const string SearchUpdate = """
-        // The model copied the id of the closest ruling, or left it empty.
+        // The model copied the id of the closest ruling, or left it empty. The update script does not see the search result,
+        // so it confirms only that the id is a ruling; the ruling check still judges that ruling's condition on the photo.
         const ruling = $output.Id ? load($output.Id) : null;
         if (ruling !== null && ruling['@metadata']['@collection'] === 'Rulings') {
             // The ruling check takes the candidate from here.
@@ -258,16 +260,16 @@ public static class Tasks
     // One verdict per statement: asked for one verdict on the whole condition, the model accepts wrecks.
     public const string CheckPrompt = """
         An adjuster wrote the condition of the ruling in the context about a damaged car.
-        Split the condition into its statements and decide, for each one, whether the photo shows it is true.
+        Split the condition into its statements, in order and word for word, so that together they repeat the whole condition. Then decide, for each one, whether the photo shows it is true.
         """;
 
     public const string CheckShape = """
         {
           "Statements": [
             {
-              "Statement": "All the damage is at the front of the car.",
+              "Statement": "One statement of the condition, copied word for word",
               "Holds": true,
-              "Seen": "The front bumper and the hood are crushed; nothing behind the front wheels is damaged."
+              "Seen": "What the photo shows about this statement"
             }
           ]
         }
@@ -278,18 +280,29 @@ public static class Tasks
         const ruling = load($input.Ruling);
         const statements = $output.Statements || [];
 
-        // The ruling applies only when the photo shows every statement of its condition.
+        // The model splits the condition, so the script checks the split: joined in order, the statements
+        // must repeat the condition word for word. A statement left out or reworded leaves the condition unchecked.
+        const complete = ruling !== null && statements.length > 0
+            && words(statements.map(s => s.Statement).join(' ')) === words(ruling.Condition);
+
+        // The ruling applies only when the photo shows every statement of the whole condition.
         // The outcome is copied from the ruling, as the adjuster decided it.
         this.Check = {
             Ruling: $input.Ruling,
             Condition: ruling ? ruling.Condition : null,
             Severity: ruling ? ruling.Severity : null,
-            Applies: ruling !== null && statements.length > 0 && statements.every(s => s.Holds === true),
+            Complete: complete,
+            Applies: complete && statements.every(s => s.Holds === true),
             Statements: statements,
             At: new Date().toISOString()
         };
         this.History = this.History || [];
         this.History.push({ Kind: 'Ruling', At: this.Check.At, Ruling: $input.Ruling, Applies: this.Check.Applies });
+
+        // The words of a text in order, ignoring case, punctuation and spacing.
+        function words(text) {
+            return String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+        }
         """;
 
     // Sets the adjuster's review and appends it to the history, atomically on the server.

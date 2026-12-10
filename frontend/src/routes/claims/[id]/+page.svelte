@@ -203,6 +203,9 @@
 								<strong>{rulingNo(claim.check.Ruling)} {claim.check.Applies ? 'applies' : 'does not apply'}.</strong>
 								The adjuster ruled {claim.check.Severity} damage when every statement is true in the photo.
 							</p>
+							{#if claim.check.Complete === false}
+								<p class="small">The statements below do not repeat the whole condition, so the condition was not checked whole and the ruling does not apply.</p>
+							{/if}
 							<table class="statements">
 								<thead><tr><th>Statement</th><th>True</th><th>In the photo</th></tr></thead>
 								<tbody>

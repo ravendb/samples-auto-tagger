@@ -43,6 +43,7 @@ export interface Check {
 	Ruling: string | null;
 	Condition?: string | null;
 	Severity?: Severity | null;
+	Complete?: boolean;
 	Applies: boolean;
 	Statements: { Statement: string; Holds: boolean; Seen: string }[];
 	At: string;
